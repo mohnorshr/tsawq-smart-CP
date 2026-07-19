@@ -1,0 +1,975 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>تسوق بذكاء — twawq_smart_DA</title>
+
+  <!-- Tajawal font -->
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CDN (for demo purposes) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    :root { --accent-emerald: #10b981; --accent-indigo: #6366f1; }
+    html, body { font-family: 'Tajawal', sans-serif; background: #f8fafc; -webkit-font-smoothing:antialiased; }
+    /* Centered mobile-first shell */
+    .app-shell { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:1.25rem; }
+    .card-shadow { box-shadow: 0 6px 18px rgba(15,23,42,0.08); }
+    /* Bottom nav fixed */
+    .bottom-nav { position:fixed; left:0; right:0; bottom:0; display:flex; justify-content:center; padding:0.5rem; }
+    .pill { border-radius:9999px; }
+    /* Map mock */
+    .map-mock { background: linear-gradient(180deg,#e6eef6,#dbeef8); border-radius:12px; height:220px; position:relative; overflow:hidden; }
+    .pin { width:44px; height:44px; position:absolute; transform:translate(-50%,-100%); cursor:grab; }
+    .laser { height:2px; background: linear-gradient(90deg, transparent, rgba(16,185,129,0.9), transparent); animation: scan 1.6s linear infinite; }
+    @keyframes scan { 0% { transform: translateY(-100%);} 100% { transform: translateY(100%);} }
+    /* loader full screen */
+    .full-loader { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(2,6,23,0.6); color:white; z-index:60; }
+    /* toast */
+    .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:5.5rem; z-index:70; }
+    /* small helpers */
+    .badge { background: linear-gradient(90deg,var(--accent-emerald),var(--accent-indigo)); color:white; padding:0.25rem 0.5rem; border-radius:999px; font-weight:700; font-size:12px; }
+    /* responsive */
+    @media(min-width:768px){ .max-w-md { max-width:420px; } }
+  </style>
+</head>
+<body class="bg-slate-50">
+
+  <div id="app" class="app-shell">
+    <div class="w-full max-w-md bg-white rounded-2xl card-shadow overflow-hidden">
+      <!-- SPA container -->
+      <div id="spa" class="min-h-[640px] flex flex-col">
+        <!-- Header -->
+        <header class="p-4 border-b rtl">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div id="logo" class="w-10 h-10 rounded-lg bg-gradient-to-br from-emerald-400 to-indigo-500 flex items-center justify-center text-white font-bold">تس</div>
+              <div>
+                <div id="appTitle" class="text-lg font-semibold">تسوق بذكاء</div>
+                <div id="appSubtitle" class="text-xs text-slate-500">قارن الأسعار وادخر بذكاء</div>
+              </div>
+            </div>
+            <div id="headerActions" class="flex items-center gap-2">
+              <button id="btnScan" class="px-3 py-2 bg-emerald-50 text-emerald-700 rounded-lg text-sm hidden md:inline-flex items-center gap-2">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v4a1 1 0 001 1h4M21 7v4a1 1 0 01-1 1h-4M3 17v-4a1 1 0 011-1h4M21 17v-4a1 1 0 00-1-1h-4"/></svg>
+                صوّر المنتج
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <!-- Main content area -->
+        <main id="mainContent" class="p-4 flex-1 overflow-auto">
+          <!-- Screens will be injected here -->
+        </main>
+
+        <!-- Bottom navigation -->
+        <nav class="bottom-nav">
+          <div class="w-full max-w-md bg-white rounded-xl card-shadow px-4 py-2 flex justify-between items-center">
+            <button class="nav-btn flex-1 text-center py-2" data-screen="dashboard">
+              <div class="text-slate-700">الرئيسية</div>
+            </button>
+            <button class="nav-btn flex-1 text-center py-2" data-screen="stores">
+              <div class="text-slate-700">المتاجر</div>
+            </button>
+            <button class="nav-btn flex-1 text-center py-2" data-screen="profile">
+              <div class="text-slate-700">الحساب</div>
+            </button>
+          </div>
+        </nav>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast container -->
+  <div id="toastContainer" class="toast"></div>
+
+  <!-- Full screen loader -->
+  <div id="fullLoader" class="full-loader hidden">
+    <div class="text-center">
+      <div class="mb-4 animate-spin">
+        <svg class="w-16 h-16 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v4m0 8v4m8-8h-4M4 12H0"/></svg>
+      </div>
+      <div id="fullLoaderText" class="text-lg font-semibold">جاري المعالجة...</div>
+    </div>
+  </div>
+
+  <script>
+    /*************************************************************************
+     * twawq_smart_DA - Single File SPA
+     * All UI text in Arabic, RTL, Tajawal font, Tailwind CSS
+     * State persisted in localStorage under key 'twawq_state_v1'
+     *************************************************************************/
+
+    /* -------------------------
+       Utilities & Initial Data
+       ------------------------- */
+    const STORAGE_KEY = 'twawq_state_v1';
+
+    // Default demo data
+    const demoProducts = [
+      { id: 'p1', name: 'حليب المراعي 1 لتر', brand: 'المراعي', category: 'ألبان', weight: '1 لتر', prices: [{storeId:'s1', price:1.25},{storeId:'s2', price:1.35}], qualityScore:4.5 },
+      { id: 'p2', name: 'أرز الشعلان 5 كجم', brand: 'الشعلان', category: 'أرز', weight: '5 كجم', prices: [{storeId:'s3', price:12.5},{storeId:'s2', price:13.0}], qualityScore:4.2 },
+      { id: 'p3', name: 'زيت ذرة 1.8 لتر', brand: 'الزيتون', category: 'زيوت', weight: '1.8 لتر', prices: [{storeId:'s1', price:6.5},{storeId:'s4', price:6.0}], qualityScore:4.0 },
+    ];
+
+    const demoStores = [
+      { id:'s1', name:'سوبرماركت المدينة', type:'Supermarket', address:'شارع الملك', coords:{x:40,y:60} },
+      { id:'s2', name:'بقالة الحي', type:'Grocery', address:'شارع السوق', coords:{x:70,y:30} },
+      { id:'s3', name:'هايبر ماركت المركز', type:'Mall', address:'المنطقة التجارية', coords:{x:20,y:40} },
+      { id:'s4', name:'سوق البلدة', type:'Local Market', address:'الشارع القديم', coords:{x:55,y:80} },
+    ];
+
+    // Load or initialize state
+    let state = loadState();
+
+    function loadState(){
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if(raw) {
+        try { return JSON.parse(raw); } catch(e){}
+      }
+      // default
+      const initial = {
+        user: null, // {name,email,phone,coords}
+        products: demoProducts,
+        stores: demoStores,
+        votes: {}, // { userId: { productId: {priceVote:true,qualityVote:true} } }
+        searchHistory: [],
+        achievements: [],
+        createdAt: Date.now()
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+      return initial;
+    }
+
+    function saveState(){
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function resetState(){
+      localStorage.removeItem(STORAGE_KEY);
+      state = loadState();
+      renderApp();
+    }
+
+    // Toasts
+    function showToast(text, type='info', duration=3000){
+      const id = 't'+Date.now();
+      const el = document.createElement('div');
+      el.id = id;
+      el.className = 'px-4 py-2 rounded-xl card-shadow text-sm bg-white flex items-center gap-3';
+      el.innerHTML = `<div class="w-2 h-2 rounded-full ${type==='success'?'bg-emerald-500':'bg-indigo-500'}"></div><div>${text}</div>`;
+      document.getElementById('toastContainer').appendChild(el);
+      setTimeout(()=>{ el.classList.add('opacity-0','transition','duration-500'); }, duration-250);
+      setTimeout(()=> el.remove(), duration+300);
+    }
+
+    // Helpers
+    function uid(prefix='u'){ return prefix + Math.random().toString(36).slice(2,9); }
+    function formatPrice(p){ return p.toFixed(2) + ' د.أ'; }
+    function findProductById(id){ return state.products.find(p=>p.id===id); }
+    function findStoreById(id){ return state.stores.find(s=>s.id===id); }
+
+    /* -------------------------
+       Router & Rendering
+       ------------------------- */
+
+    const main = document.getElementById('mainContent');
+
+    // Initial render
+    renderApp();
+
+    // Bottom nav handlers
+    document.querySelectorAll('.nav-btn').forEach(btn=>{
+      btn.addEventListener('click', ()=> {
+        const screen = btn.dataset.screen;
+        navigateTo(screen);
+      });
+    });
+
+    // Header scan button
+    document.getElementById('btnScan').addEventListener('click', ()=> navigateTo('camera'));
+
+    function renderApp(){
+      // If no user -> show welcome/registration
+      if(!state.user) {
+        renderWelcome();
+        highlightNav('dashboard');
+        return;
+      }
+      // Default to dashboard
+      renderDashboard();
+      highlightNav('dashboard');
+    }
+
+    function navigateTo(screen, payload){
+      switch(screen){
+        case 'dashboard': renderDashboard(); highlightNav('dashboard'); break;
+        case 'stores': renderStores(); highlightNav('stores'); break;
+        case 'profile': renderProfile(); highlightNav('profile'); break;
+        case 'camera': renderCamera(); highlightNav('dashboard'); break;
+        case 'product': renderProductDetails(payload); highlightNav('dashboard'); break;
+        default: renderDashboard(); highlightNav('dashboard'); break;
+      }
+    }
+
+    function highlightNav(key){
+      document.querySelectorAll('.nav-btn').forEach(btn=>{
+        btn.classList.remove('text-emerald-600','font-semibold');
+        if(btn.dataset.screen === key) {
+          btn.classList.add('text-emerald-600','font-semibold');
+        }
+      });
+    }
+
+    /* -------------------------
+       1. Welcome & Registration Screen
+       ------------------------- */
+    function renderWelcome(){
+      main.innerHTML = `
+        <section id="welcomeScreen" class="space-y-4">
+          <div class="text-center py-6">
+            <div class="text-2xl font-bold">مرحباً بك في تسوق بذكاء</div>
+            <div class="text-sm text-slate-500 mt-1">قارن الأسعار، قيّم الجودة، وادخر في كل عملية شراء</div>
+          </div>
+
+          <div class="px-3">
+            <button id="googleSign" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-indigo-500 text-white font-semibold flex items-center justify-center gap-3">
+              <svg class="w-5 h-5" viewBox="0 0 48 48"><path fill="#fff" d="M44.5 20H24v8.5h11.9C34.6 32.9 30 36 24 36c-7.7 0-14-6.3-14-14s6.3-14 14-14c3.6 0 6.9 1.3 9.4 3.5l6.6-6.6C36.6 3.9 30.6 2 24 2 11.8 2 2 11.8 2 24s9.8 22 22 22c11 0 20.2-8 22-19.5 0-.5.0-1 .0-1.5z"/></svg>
+              تسجيل سريع عبر Google
+            </button>
+          </div>
+
+          <form id="regForm" class="space-y-3 px-3">
+            <div>
+              <label class="text-sm font-medium">الاسم الثلاثي</label>
+              <input id="fullName" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm" placeholder="أدخل اسمك الكامل" />
+            </div>
+            <div>
+              <label class="text-sm font-medium">البريد الإلكتروني</label>
+              <input id="email" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm" placeholder="example@domain.com" />
+            </div>
+            <div>
+              <label class="text-sm font-medium">الهاتف</label>
+              <input id="phone" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm" placeholder="07xxxxxxxx" />
+            </div>
+
+            <div class="pt-2">
+              <button id="sendOtp" type="button" class="w-full py-2 rounded-lg bg-indigo-50 text-indigo-700 font-semibold">إرسال رمز التحقق</button>
+            </div>
+
+            <div id="otpSection" class="hidden space-y-2">
+              <div class="flex items-center justify-between">
+                <div class="text-sm text-slate-600">أدخل رمز التحقق المكون من 4 أرقام</div>
+                <div id="otpTimer" class="text-sm text-slate-500">00:30</div>
+              </div>
+              <input id="otpInput" maxlength="4" class="w-full rounded-lg border px-3 py-2 text-center text-lg tracking-widest" placeholder="----" />
+              <div class="text-xs text-slate-400">الرمز التجريبي: <span class="font-semibold">1234</span></div>
+            </div>
+
+            <div class="pt-2">
+              <label class="text-sm font-medium">الموقع الجغرافي</label>
+              <div class="mt-2 map-mock p-3" id="regMap">
+                <div class="text-sm text-slate-600 mb-2">اسحب الدبوس لتحديد موقعك</div>
+                <div id="regPin" class="pin" style="left:50%; top:50%;">
+                  <svg viewBox="0 0 24 24" class="w-full h-full">
+                    <path fill="#ef4444" d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7z"/>
+                    <circle cx="12" cy="9" r="2.5" fill="#fff"/>
+                  </svg>
+                </div>
+              </div>
+              <div class="mt-2 flex gap-2">
+                <button id="gpsBtn" type="button" class="flex-1 py-2 rounded-lg bg-emerald-50 text-emerald-700 font-semibold">الحصول على الموقع عبر GPS</button>
+                <button id="saveReg" type="button" class="flex-1 py-2 rounded-lg bg-indigo-600 text-white font-semibold">حفظ وإنهاء التسجيل</button>
+              </div>
+            </div>
+          </form>
+        </section>
+      `;
+
+      // Elements
+      const googleBtn = document.getElementById('googleSign');
+      const sendOtpBtn = document.getElementById('sendOtp');
+      const otpSection = document.getElementById('otpSection');
+      const otpTimer = document.getElementById('otpTimer');
+      const otpInput = document.getElementById('otpInput');
+      const regPin = document.getElementById('regPin');
+      const regMap = document.getElementById('regMap');
+      const gpsBtn = document.getElementById('gpsBtn');
+      const saveReg = document.getElementById('saveReg');
+
+      // Mock Google sign-in
+      googleBtn.addEventListener('click', ()=>{
+        const mock = { name: 'محمد العتيق', email: 'mohammed.mock@gmail.com', phone: '0791234567' };
+        document.getElementById('fullName').value = mock.name;
+        document.getElementById('email').value = mock.email;
+        document.getElementById('phone').value = mock.phone;
+        showToast('تم ملء البيانات تلقائياً عبر Google', 'success', 2500);
+      });
+
+      // OTP flow
+      let otpCountdown = null;
+      sendOtpBtn.addEventListener('click', ()=>{
+        otpSection.classList.remove('hidden');
+        let time = 30;
+        otpTimer.textContent = `00:${String(time).padStart(2,'0')}`;
+        if(otpCountdown) clearInterval(otpCountdown);
+        otpCountdown = setInterval(()=>{
+          time--;
+          otpTimer.textContent = `00:${String(time).padStart(2,'0')}`;
+          if(time<=0){ clearInterval(otpCountdown); otpTimer.textContent='انتهى الوقت'; }
+        },1000);
+        showToast('تم إرسال رمز التحقق (تجريبي)', 'info', 2500);
+      });
+
+      // Draggable pin
+      makeDraggable(regPin, regMap);
+
+      // GPS mock
+      gpsBtn.addEventListener('click', ()=>{
+        // simulate fetching coords
+        const x = Math.floor(20 + Math.random()*60);
+        const y = Math.floor(20 + Math.random()*60);
+        regPin.style.left = x + '%';
+        regPin.style.top = y + '%';
+        showToast('تم الحصول على الموقع عبر GPS (تجريبي)', 'success', 2000);
+      });
+
+      // Save registration
+      saveReg.addEventListener('click', ()=>{
+        const name = document.getElementById('fullName').value.trim();
+        const email = document.getElementById('email').value.trim();
+        const phone = document.getElementById('phone').value.trim();
+        const otp = otpInput.value.trim();
+        if(!name || !email || !phone){ showToast('يرجى ملء جميع الحقول', 'info'); return; }
+        if(otpSection.classList.contains('hidden') || otp !== '1234'){ showToast('يرجى التحقق من رمز التحقق (1234)', 'info'); return; }
+        // coords
+        const coords = { x: parseFloat(regPin.style.left), y: parseFloat(regPin.style.top) };
+        state.user = { id: uid('user'), name, email, phone, coords, createdAt: Date.now() };
+        saveState();
+        showToast('تم إنشاء الحساب بنجاح', 'success', 1800);
+        setTimeout(()=> renderDashboard(), 900);
+      });
+    }
+
+    // Make an element draggable within container
+    function makeDraggable(el, container){
+      let dragging=false, offsetX=0, offsetY=0;
+      el.addEventListener('pointerdown', (e)=>{
+        dragging=true; el.setPointerCapture(e.pointerId); el.style.cursor='grabbing';
+      });
+      document.addEventListener('pointermove', (e)=>{
+        if(!dragging) return;
+        const rect = container.getBoundingClientRect();
+        let x = ((e.clientX - rect.left) / rect.width) * 100;
+        let y = ((e.clientY - rect.top) / rect.height) * 100;
+        x = Math.max(5, Math.min(95, x));
+        y = Math.max(5, Math.min(95, y));
+        el.style.left = x + '%';
+        el.style.top = y + '%';
+      });
+      document.addEventListener('pointerup', (e)=>{
+        dragging=false; el.style.cursor='grab';
+      });
+    }
+
+    /* -------------------------
+       2. Main Dashboard Screen
+       ------------------------- */
+    function renderDashboard(){
+      // Build search history pills
+      const historyHtml = state.searchHistory.slice().reverse().map(q=>`<button class="history-pill px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-sm mr-2 mb-2">${escapeHtml(q)}</button>`).join('');
+
+      main.innerHTML = `
+        <section id="dashboard" class="space-y-4">
+          <div class="rounded-xl p-4 bg-gradient-to-r from-emerald-50 to-indigo-50 border">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-sm text-slate-600">مرحباً، <span class="font-semibold">${escapeHtml(state.user?.name || '')}</span></div>
+                <div class="text-xs text-slate-500">اكتشف أفضل الأسعار في مدينتك</div>
+              </div>
+              <button id="scanShortcut" class="px-3 py-2 bg-white rounded-lg card-shadow text-sm text-emerald-600 flex items-center gap-2">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v4a1 1 0 001 1h4M21 7v4a1 1 0 01-1 1h-4M3 17v-4a1 1 0 011-1h4M21 17v-4a1 1 0 00-1-1h-4"/></svg>
+                صوّر المنتج
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div class="relative">
+              <input id="searchInput" placeholder="ابحث عن منتج أو ماركة أو متجر" class="w-full rounded-xl border px-4 py-3 text-sm" />
+              <button id="advToggle" class="absolute left-3 top-2/4 -translate-y-1/2 text-sm text-slate-500">خيارات متقدمة</button>
+            </div>
+
+            <div id="advFilters" class="mt-3 hidden space-y-2">
+              <div class="grid grid-cols-2 gap-2">
+                <input id="filterBrand" placeholder="الماركة" class="rounded-lg border px-3 py-2 text-sm" />
+                <input id="filterWeight" placeholder="الوزن/الكمية" class="rounded-lg border px-3 py-2 text-sm" />
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <input id="filterStore" placeholder="اسم المتجر" class="rounded-lg border px-3 py-2 text-sm" />
+                <input id="filterMaxPrice" placeholder="أعلى سعر (د.أ)" class="rounded-lg border px-3 py-2 text-sm" />
+              </div>
+            </div>
+
+            <div class="mt-3">
+              <div class="flex items-center gap-2 flex-wrap">
+                ${historyHtml || '<div class="text-xs text-slate-400">لا توجد عمليات بحث سابقة</div>'}
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-2">
+            <div class="flex gap-2">
+              <button class="tab-btn flex-1 py-2 rounded-xl bg-emerald-50 text-emerald-700 font-semibold" data-tab="all">الكل</button>
+              <button class="tab-btn flex-1 py-2 rounded-xl bg-slate-100 text-slate-700" data-tab="cheapest">الأرخص سعراً</button>
+              <button class="tab-btn flex-1 py-2 rounded-xl bg-slate-100 text-slate-700" data-tab="quality">الأعلى جودة</button>
+            </div>
+          </div>
+
+          <div id="productFeed" class="space-y-3 mt-2"></div>
+        </section>
+      `;
+
+      // Bindings
+      document.getElementById('scanShortcut').addEventListener('click', ()=> navigateTo('camera'));
+      document.getElementById('advToggle').addEventListener('click', ()=> {
+        document.getElementById('advFilters').classList.toggle('hidden');
+      });
+
+      // Search
+      const searchInput = document.getElementById('searchInput');
+      searchInput.addEventListener('keydown', (e)=>{ if(e.key==='Enter') doSearch(); });
+      function doSearch(){
+        const q = searchInput.value.trim();
+        if(!q) { showToast('أدخل نص البحث أولاً'); return; }
+        // save history
+        state.searchHistory = state.searchHistory.filter(x=>x!==q).concat([q]).slice(-8);
+        saveState();
+        showToast('تم حفظ البحث', 'success', 1200);
+        renderDashboard(); // re-render to update pills
+        // filter feed
+        renderProductFeed({query:q});
+      }
+
+      // Tab buttons
+      document.querySelectorAll('.tab-btn').forEach(btn=>{
+        btn.addEventListener('click', ()=>{
+          document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('bg-emerald-50','text-emerald-700','font-semibold'));
+          btn.classList.add('bg-emerald-50','text-emerald-700','font-semibold');
+          const tab = btn.dataset.tab;
+          renderProductFeed({tab});
+        });
+      });
+
+      // Initial feed
+      renderProductFeed({tab:'all'});
+    }
+
+    function renderProductFeed({tab='all', query=null} = {}){
+      const feed = document.getElementById('productFeed');
+      let items = state.products.slice();
+
+      // Apply query filters if present
+      if(query){
+        const q = query.toLowerCase();
+        items = items.filter(p => p.name.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q) || (findStoreById(p.prices?.[0]?.storeId)?.name || '').toLowerCase().includes(q));
+      }
+
+      // Tab filters
+      if(tab === 'cheapest'){
+        items.sort((a,b)=> getMinPrice(a) - getMinPrice(b));
+      } else if(tab === 'quality'){
+        items.sort((a,b)=> (b.qualityScore||0) - (a.qualityScore||0));
+      }
+
+      // Render
+      if(items.length===0){
+        feed.innerHTML = `<div class="text-center text-slate-500 py-8">لا توجد منتجات مطابقة</div>`;
+        return;
+      }
+
+      feed.innerHTML = items.map(p=>{
+        const min = getMinPrice(p);
+        const cheapestStore = findStoreById(getMinPriceStoreId(p));
+        return `
+          <div class="rounded-xl p-3 bg-white border flex items-start gap-3 card-shadow">
+            <div class="w-12 h-12 rounded-lg bg-slate-100 flex items-center justify-center text-slate-600 font-semibold">${escapeHtml(p.brand[0]||'؟')}</div>
+            <div class="flex-1">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="font-semibold">${escapeHtml(p.name)}</div>
+                  <div class="text-xs text-slate-500">${escapeHtml(p.brand)} • ${escapeHtml(p.weight)}</div>
+                </div>
+                <div class="text-right">
+                  <div class="text-emerald-600 font-bold">${formatPrice(min)}</div>
+                  <div class="text-xs text-slate-400">${escapeHtml(cheapestStore?.name || '—')}</div>
+                </div>
+              </div>
+              <div class="mt-2 flex gap-2">
+                <button class="view-btn px-3 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-sm" data-id="${p.id}">عرض المقارنة</button>
+                <button class="add-store-btn px-3 py-1 rounded-lg bg-slate-100 text-slate-700 text-sm" data-id="${p.id}">أضف متجر</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Attach handlers
+      document.querySelectorAll('.view-btn').forEach(b=>{
+        b.addEventListener('click', ()=> {
+          const id = b.dataset.id;
+          navigateTo('product', id);
+        });
+      });
+      document.querySelectorAll('.add-store-btn').forEach(b=>{
+        b.addEventListener('click', ()=> {
+          const id = b.dataset.id;
+          // quick add price to first store
+          const p = findProductById(id);
+          const store = state.stores[0];
+          p.prices.push({storeId: store.id, price: +(getMinPrice(p) + Math.random()*2).toFixed(2)});
+          saveState();
+          showToast('تمت إضافة سعر تجريبي للمنتج', 'success');
+          renderProductFeed();
+        });
+      });
+    }
+
+    function getMinPrice(product){
+      if(!product.prices || product.prices.length===0) return 0;
+      return Math.min(...product.prices.map(x=>x.price));
+    }
+    function getMinPriceStoreId(product){
+      if(!product.prices || product.prices.length===0) return null;
+      const min = product.prices.reduce((a,b)=> a.price<b.price?a:b);
+      return min.storeId;
+    }
+
+    /* -------------------------
+       3. AI Camera Scan View
+       ------------------------- */
+    function renderCamera(){
+      main.innerHTML = `
+        <section class="space-y-4">
+          <div class="rounded-xl p-3 bg-gradient-to-r from-indigo-50 to-emerald-50 border">
+            <div class="text-sm font-semibold">كاميرا الذكاء الاصطناعي</div>
+            <div class="text-xs text-slate-500">صوّر المنتج لتحليل الأسعار والجودة تلقائياً</div>
+          </div>
+
+          <div class="rounded-xl overflow-hidden bg-black relative" style="height:320px;">
+            <div class="absolute inset-0 flex items-center justify-center text-white text-sm">معاينة الكاميرا (تجريبي)</div>
+            <div class="absolute left-0 right-0 top-0 h-full flex items-center justify-center pointer-events-none">
+              <div class="w-full h-full relative">
+                <div class="laser" style="position:absolute; left:0; right:0; top:0;"></div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label class="text-sm font-medium">اختيار عنصر تجريبي</label>
+            <select id="cameraSelect" class="mt-2 w-full rounded-lg border px-3 py-2 text-sm">
+              <option value="p1">حليب المراعي 1 لتر</option>
+              <option value="p2">أرز الشعلان 5 كجم</option>
+              <option value="p3">زيت ذرة 1.8 لتر</option>
+            </select>
+            <div class="mt-3 flex gap-2">
+              <button id="processItem" class="flex-1 py-2 rounded-lg bg-emerald-600 text-white font-semibold">معالجة العنصر المحدد</button>
+              <button id="manualEntry" class="flex-1 py-2 rounded-lg bg-slate-100 text-slate-700">إدخال يدوي</button>
+            </div>
+          </div>
+        </section>
+      `;
+
+      document.getElementById('processItem').addEventListener('click', ()=>{
+        const sel = document.getElementById('cameraSelect').value;
+        // show full screen loader with message
+        document.getElementById('fullLoaderText').textContent = 'جاري تحليل الصورة بالذكاء الاصطناعي...';
+        document.getElementById('fullLoader').classList.remove('hidden');
+        setTimeout(()=> {
+          document.getElementById('fullLoader').classList.add('hidden');
+          showToast('اكتمل التحليل', 'success', 1500);
+          navigateTo('product', sel);
+        }, 1800 + Math.random()*1200);
+      });
+
+      document.getElementById('manualEntry').addEventListener('click', ()=>{
+        // open quick add product modal (simple prompt)
+        const name = prompt('أدخل اسم المنتج يدوياً (مثال: حليب المراعي 1 لتر)');
+        if(name){
+          const newP = { id: uid('p'), name, brand: 'غير محدد', category:'عام', weight:'—', prices:[], qualityScore:3.5 };
+          state.products.push(newP);
+          saveState();
+          showToast('تمت إضافة المنتج يدوياً', 'success');
+          navigateTo('product', newP.id);
+        }
+      });
+    }
+
+    /* -------------------------
+       4. Product Details & Comparison Sheet
+       ------------------------- */
+    function renderProductDetails(productId){
+      const product = findProductById(productId);
+      if(!product){
+        main.innerHTML = `<div class="p-6 text-center text-slate-500">المنتج غير موجود</div>`;
+        return;
+      }
+
+      // compute min/max
+      const prices = product.prices || [];
+      const minPrice = prices.length ? Math.min(...prices.map(p=>p.price)) : 0;
+      const maxPrice = prices.length ? Math.max(...prices.map(p=>p.price)) : 0;
+
+      // build store cards sorted cheapest first
+      const storeCards = prices.slice().sort((a,b)=>a.price-b.price).map(p=>{
+        const s = findStoreById(p.storeId);
+        const isBest = p.price === minPrice;
+        const votes = getVotesForProduct(product.id);
+        const priceVotes = votes.priceVotes[p.storeId] || 0;
+        const qualityVotes = votes.qualityVotes[p.storeId] || 0;
+        return `
+          <div class="rounded-lg p-3 border ${isBest?'border-emerald-400':''} bg-white">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <div class="font-semibold">${escapeHtml(s?.name || '—')}</div>
+                <div class="text-xs text-slate-500">${escapeHtml(s?.type || '')} • ${escapeHtml(s?.address || '')}</div>
+              </div>
+              <div class="text-right">
+                <div class="text-emerald-600 font-bold">${formatPrice(p.price)}</div>
+                ${isBest?'<div class="mt-1 badge text-xs">الأوفر والأرخص سعراً</div>':''}
+              </div>
+            </div>
+            <div class="mt-3 flex gap-2">
+              <button class="vote-price px-3 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-sm" data-store="${s.id}" data-product="${product.id}">صوّر كأفضل سعر • <span class="ml-2 font-semibold">${priceVotes}</span></button>
+              <button class="vote-quality px-3 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-sm" data-store="${s.id}" data-product="${product.id}">صوّر كأفضل جودة • <span class="ml-2 font-semibold">${qualityVotes}</span></button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // alternatives (simple similar by category)
+      const alternatives = state.products.filter(p=>p.id!==product.id && p.category===product.category).slice(0,3).map(p=>`<div class="rounded-lg p-2 bg-slate-50 text-sm">${escapeHtml(p.name)} • ${escapeHtml(p.brand)}</div>`).join('');
+
+      main.innerHTML = `
+        <section class="space-y-4">
+          <div class="rounded-xl p-3 bg-white border">
+            <div class="flex items-start gap-3">
+              <div class="w-14 h-14 rounded-lg bg-slate-100 flex items-center justify-center font-semibold">${escapeHtml(product.brand[0]||'؟')}</div>
+              <div class="flex-1">
+                <div class="text-lg font-bold">${escapeHtml(product.name)}</div>
+                <div class="text-xs text-slate-500">${escapeHtml(product.brand)} • ${escapeHtml(product.category)} • ${escapeHtml(product.weight)}</div>
+              </div>
+              <div class="text-right">
+                <div class="text-sm text-slate-400">نطاق الأسعار</div>
+                <div class="text-emerald-600 font-bold">${formatPrice(minPrice)} — ${formatPrice(maxPrice)}</div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="text-sm font-semibold mb-2">مصفوفة أسعار المتاجر</div>
+            <div class="space-y-2">${storeCards || '<div class="text-slate-500">لا توجد أسعار مسجلة لهذا المنتج</div>'}</div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between">
+              <div class="text-sm font-semibold">البدائل المقترحة</div>
+              <button id="toggleEdit" class="text-xs text-indigo-600">تعديل بيانات المنتج</button>
+            </div>
+            <div class="mt-2 grid grid-cols-1 gap-2">${alternatives || '<div class="text-slate-400 text-sm">لا توجد بدائل مقترحة</div>'}</div>
+          </div>
+
+          <div id="editCard" class="hidden rounded-xl p-3 bg-slate-50 border">
+            <div class="text-sm font-semibold mb-2">تعديل بيانات المنتج محلياً</div>
+            <div class="grid grid-cols-1 gap-2">
+              <input id="editName" class="rounded-lg border px-3 py-2 text-sm" value="${escapeHtml(product.name)}" />
+              <input id="editBrand" class="rounded-lg border px-3 py-2 text-sm" value="${escapeHtml(product.brand)}" />
+              <input id="editWeight" class="rounded-lg border px-3 py-2 text-sm" value="${escapeHtml(product.weight)}" />
+              <div class="flex gap-2">
+                <button id="saveEdit" class="flex-1 py-2 rounded-lg bg-emerald-600 text-white font-semibold">حفظ</button>
+                <button id="cancelEdit" class="flex-1 py-2 rounded-lg bg-slate-100 text-slate-700">إلغاء</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      `;
+
+      // Voting handlers
+      document.querySelectorAll('.vote-price').forEach(btn=>{
+        btn.addEventListener('click', ()=> handleVote(btn.dataset.product, btn.dataset.store, 'price'));
+      });
+      document.querySelectorAll('.vote-quality').forEach(btn=>{
+        btn.addEventListener('click', ()=> handleVote(btn.dataset.product, btn.dataset.store, 'quality'));
+      });
+
+      // Edit toggle
+      document.getElementById('toggleEdit').addEventListener('click', ()=> {
+        document.getElementById('editCard').classList.toggle('hidden');
+      });
+      document.getElementById('saveEdit').addEventListener('click', ()=>{
+        const name = document.getElementById('editName').value.trim();
+        const brand = document.getElementById('editBrand').value.trim();
+        const weight = document.getElementById('editWeight').value.trim();
+        if(!name){ showToast('الاسم لا يمكن أن يكون فارغاً'); return; }
+        product.name = name; product.brand = brand || product.brand; product.weight = weight || product.weight;
+        saveState();
+        showToast('تم تحديث بيانات المنتج محلياً', 'success');
+        renderProductDetails(product.id);
+      });
+      document.getElementById('cancelEdit').addEventListener('click', ()=> {
+        document.getElementById('editCard').classList.add('hidden');
+      });
+    }
+
+    // Voting system
+    function getVotesForProduct(productId){
+      // structure: votes[productId] = { priceVotes: {storeId:count}, qualityVotes: {storeId:count} }
+      if(!state.votes[productId]) {
+        state.votes[productId] = { priceVotes: {}, qualityVotes: {}, userVotes: {} };
+      }
+      return state.votes[productId];
+    }
+
+    function handleVote(productId, storeId, type){
+      if(!state.user){ showToast('يرجى تسجيل الدخول أولاً'); return; }
+      const votes = getVotesForProduct(productId);
+      const userKey = state.user.id;
+      votes.userVotes[userKey] = votes.userVotes[userKey] || { price:false, quality:false };
+      if(type==='price'){
+        if(votes.userVotes[userKey].price){ showToast('لقد صوتت بالفعل كأفضل سعر لهذا المنتج', 'info'); return; }
+        votes.priceVotes[storeId] = (votes.priceVotes[storeId]||0) + 1;
+        votes.userVotes[userKey].price = true;
+      } else {
+        if(votes.userVotes[userKey].quality){ showToast('لقد صوتت بالفعل كأفضل جودة لهذا المنتج', 'info'); return; }
+        votes.qualityVotes[storeId] = (votes.qualityVotes[storeId]||0) + 1;
+        votes.userVotes[userKey].quality = true;
+      }
+      state.votes[productId] = votes;
+      saveState();
+      showToast('تم تسجيل تصويتك', 'success');
+      // re-render product details to update counters
+      renderProductDetails(productId);
+    }
+
+    /* -------------------------
+       5. Store Management Screen
+       ------------------------- */
+    function renderStores(){
+      // store list
+      const listHtml = state.stores.map(s=>`
+        <div class="rounded-lg p-3 bg-white border flex items-start justify-between gap-3">
+          <div>
+            <div class="font-semibold">${escapeHtml(s.name)}</div>
+            <div class="text-xs text-slate-500">${escapeHtml(s.type)} • ${escapeHtml(s.address)}</div>
+          </div>
+          <div class="flex flex-col gap-2 items-end">
+            <button class="show-dir px-3 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-sm" data-id="${s.id}">إظهار الاتجاهات</button>
+            <button class="del-store px-3 py-1 rounded-lg bg-slate-100 text-slate-700 text-sm" data-id="${s.id}">حذف</button>
+          </div>
+        </div>
+      `).join('');
+
+      main.innerHTML = `
+        <section class="space-y-4">
+          <div class="rounded-xl p-3 bg-white border">
+            <div class="text-lg font-bold">إدارة المتاجر</div>
+            <div class="text-xs text-slate-500">أضف متاجرك وتتبع مواقعها على الخريطة</div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3">
+            <div class="rounded-xl p-3 bg-slate-50 border">
+              <div class="text-sm font-semibold mb-2">المتاجر المسجلة</div>
+              <div class="space-y-2">${listHtml || '<div class="text-slate-400">لا توجد متاجر مسجلة</div>'}</div>
+            </div>
+
+            <div class="rounded-xl p-3 bg-white border">
+              <div class="text-sm font-semibold mb-2">إضافة متجر جديد</div>
+              <div class="grid grid-cols-1 gap-2">
+                <input id="newStoreName" class="rounded-lg border px-3 py-2 text-sm" placeholder="اسم المتجر" />
+                <select id="newStoreType" class="rounded-lg border px-3 py-2 text-sm">
+                  <option value="Mall">مول</option>
+                  <option value="Supermarket">سوبرماركت</option>
+                  <option value="Grocery">بقالة</option>
+                  <option value="Local Market">سوق محلي</option>
+                </select>
+                <input id="newStoreAddress" class="rounded-lg border px-3 py-2 text-sm" placeholder="العنوان" />
+                <div class="flex gap-2">
+                  <input id="storeOCR" type="file" accept="image/*" class="flex-1 text-sm" />
+                  <button id="addStoreBtn" class="py-2 px-3 rounded-lg bg-emerald-600 text-white font-semibold">إضافة</button>
+                </div>
+                <div class="text-xs text-slate-400">رفع صورة يتيح محاكاة OCR لملء اسم المتجر تلقائياً</div>
+              </div>
+            </div>
+
+            <div class="rounded-xl p-3 bg-slate-50 border">
+              <div class="text-sm font-semibold mb-2">خريطة المتاجر</div>
+              <div class="map-mock p-3" id="storesMap">
+                ${state.stores.map(s=>`<div class="pin store-pin" data-id="${s.id}" style="left:${s.coords.x}%; top:${s.coords.y}%;">
+                  <svg viewBox="0 0 24 24" class="w-8 h-8"><path fill="#6366f1" d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7z"/><circle cx="12" cy="9" r="2.5" fill="#fff"/></svg>
+                </div>`).join('')}
+              </div>
+            </div>
+          </div>
+        </section>
+      `;
+
+      // Handlers
+      document.querySelectorAll('.show-dir').forEach(b=>{
+        b.addEventListener('click', ()=> {
+          const id = b.dataset.id;
+          panMapToStore(id);
+        });
+      });
+      document.querySelectorAll('.del-store').forEach(b=>{
+        b.addEventListener('click', ()=> {
+          const id = b.dataset.id;
+          if(confirm('هل تريد حذف هذا المتجر؟')) {
+            state.stores = state.stores.filter(s=>s.id!==id);
+            saveState();
+            showToast('تم حذف المتجر', 'success');
+            renderStores();
+          }
+        });
+      });
+
+      // Add store
+      document.getElementById('addStoreBtn').addEventListener('click', ()=>{
+        const name = document.getElementById('newStoreName').value.trim();
+        const type = document.getElementById('newStoreType').value;
+        const address = document.getElementById('newStoreAddress').value.trim();
+        if(!name || !address){ showToast('يرجى ملء الاسم والعنوان', 'info'); return; }
+        const newStore = { id: uid('s'), name, type, address, coords: { x: 30 + Math.random()*40, y: 20 + Math.random()*60 } };
+        state.stores.push(newStore);
+        saveState();
+        showToast('تمت إضافة المتجر', 'success');
+        renderStores();
+      });
+
+      // OCR mock on file upload
+      const ocrInput = document.getElementById('storeOCR');
+      ocrInput.addEventListener('change', (e)=>{
+        const file = e.target.files[0];
+        if(!file) return;
+        // simulate OCR
+        showToast('جارٍ تحليل الصورة لاستخراج اسم المتجر...', 'info', 2000);
+        setTimeout(()=>{
+          const detected = 'متجر ' + ['المدينة','النهضة','الأسواق','الفرات'][Math.floor(Math.random()*4)];
+          document.getElementById('newStoreName').value = detected;
+          showToast('تم اكتشاف اسم المتجر: ' + detected, 'success', 2200);
+        }, 1400);
+      });
+    }
+
+    function panMapToStore(storeId){
+      const store = findStoreById(storeId);
+      if(!store) return;
+      // highlight map pin by re-rendering stores map with a pulse
+      const map = document.getElementById('storesMap');
+      if(!map) return;
+      // simple visual: scroll map container (mock)
+      map.scrollIntoView({behavior:'smooth', block:'center'});
+      showToast('تم توجيه الخريطة إلى المتجر', 'success');
+    }
+
+    /* -------------------------
+       6. Profile & Cloud Sync Screen
+       ------------------------- */
+    function renderProfile(){
+      const user = state.user;
+      const productsCount = state.products.filter(p=>p.createdBy===user?.id).length;
+      const storesCount = state.stores.filter(s=>s.createdBy===user?.id).length;
+
+      // achievements (simple)
+      const badges = [
+        {id:'b1', title:'مساهم أول', desc:'أضفت أول منتج أو متجر', earned: state.achievements.includes('b1')},
+        {id:'b2', title:'مُقيّم نشط', desc:'صوتت على أسعار أو جودة 5 مرات', earned: state.achievements.includes('b2')},
+        {id:'b3', title:'مُشارك المجتمع', desc:'أضفت 3 متاجر', earned: state.achievements.includes('b3')},
+      ];
+
+      main.innerHTML = `
+        <section class="space-y-4">
+          <div class="rounded-xl p-3 bg-white border flex items-center gap-3">
+            <div class="w-16 h-16 rounded-lg bg-emerald-50 flex items-center justify-center font-bold text-2xl">${escapeHtml(user?.name?.split(' ')[0]?.[0]||'م')}</div>
+            <div class="flex-1">
+              <div class="font-semibold">${escapeHtml(user?.name || '')}</div>
+              <div class="text-xs text-slate-500">${escapeHtml(user?.email || '')} • ${escapeHtml(user?.phone || '')}</div>
+            </div>
+            <div class="text-right">
+              <div class="text-xs text-slate-400">انضمام</div>
+              <div class="text-sm font-semibold">${new Date(user?.createdAt).toLocaleDateString('ar-EG')}</div>
+            </div>
+          </div>
+
+          <div class="rounded-xl p-3 bg-slate-50 border">
+            <div class="text-sm font-semibold mb-2">الإحصائيات</div>
+            <div class="grid grid-cols-2 gap-2">
+              <div class="rounded-lg p-3 bg-white text-center">
+                <div class="text-xs text-slate-400">المنتجات المضافة</div>
+                <div class="text-lg font-bold">${state.products.length}</div>
+              </div>
+              <div class="rounded-lg p-3 bg-white text-center">
+                <div class="text-xs text-slate-400">المتاجر المضافة</div>
+                <div class="text-lg font-bold">${state.stores.length}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="rounded-xl p-3 bg-white border">
+            <div class="text-sm font-semibold mb-2">الشارات والإنجازات</div>
+            <div class="flex gap-2">${badges.map(b=>`<div class="rounded-lg p-2 ${b.earned?'bg-emerald-50':'bg-slate-50'} text-sm">${escapeHtml(b.title)}</div>`).join('')}</div>
+          </div>
+
+          <div class="rounded-xl p-3 bg-slate-50 border">
+            <div class="text-sm font-semibold mb-2">وحدة التحكم والمزامنة</div>
+            <div class="flex gap-2">
+              <button id="syncBtn" class="flex-1 py-2 rounded-lg bg-indigo-600 text-white font-semibold">المزامنة مع قاعدة السحابة الآن</button>
+              <button id="logoutBtn" class="flex-1 py-2 rounded-lg bg-red-50 text-red-700 font-semibold">تسجيل الخروج</button>
+            </div>
+            <div class="mt-2 text-xs text-slate-400">المزامنة تحاكي عملية رفع البيانات إلى السحابة وتعرض حالة متحركة</div>
+          </div>
+        </section>
+      `;
+
+      document.getElementById('syncBtn').addEventListener('click', ()=> {
+        // animated sync
+        document.getElementById('fullLoaderText').textContent = 'جاري المزامنة مع قاعدة السحابة...';
+        document.getElementById('fullLoader').classList.remove('hidden');
+        setTimeout(()=> {
+          document.getElementById('fullLoader').classList.add('hidden');
+          showToast('تمت المزامنة بنجاح', 'success', 1800);
+          // award a mock achievement
+          if(!state.achievements.includes('b1')) state.achievements.push('b1');
+          saveState();
+          renderProfile();
+        }, 1800 + Math.random()*1200);
+      });
+
+      document.getElementById('logoutBtn').addEventListener('click', ()=> {
+        if(confirm('هل تريد تسجيل الخروج ومسح جميع البيانات المحلية؟')) {
+          resetState();
+          showToast('تم تسجيل الخروج ومسح البيانات المحلية', 'success', 1800);
+        }
+      });
+    }
+
+    /* -------------------------
+       Utilities & Safety
+       ------------------------- */
+    function escapeHtml(str){
+      if(!str && str!==0) return '';
+      return String(str).replace(/[&<>"']/g, function(m){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]); });
+    }
+
+    // Expose a global for debugging (optional)
+    window.twawq = { state, saveState, resetState, navigateTo };
+
+    // Ensure initial nav highlight
+    highlightNav('dashboard');
+
+  </script>
+</body>
+</html>
